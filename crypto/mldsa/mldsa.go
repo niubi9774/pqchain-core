@@ -12,6 +12,8 @@ var ErrInvalidDomain = errors.New("invalid PQChain signature domain")
 
 var ErrInvalidKey = errors.New("invalid ML-DSA key")
 
+var ErrInvalidSignatureLength = errors.New("invalid ML-DSA signature length")
+
 const (
 	PublicKeySize = 1952
 	SignatureSize = 3309
@@ -110,8 +112,10 @@ func (pk *PublicKey) Verify(
 
 	if len(signature) != SignatureSize {
 		return fmt.Errorf(
-			"invalid ML-DSA signature size: %d",
+			"%w: got %d, want %d",
+			ErrInvalidSignatureLength,
 			len(signature),
+			SignatureSize,
 		)
 	}
 

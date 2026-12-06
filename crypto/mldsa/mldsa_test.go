@@ -2,10 +2,154 @@ package mldsa
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/pqchain/pqchain/crypto/domain"
 )
+
+func TestVerifyRejectsInvalidSignatureLength(t *testing.T) {
+	privateKey, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	publicKey := privateKey.PublicKey()
+	if publicKey == nil {
+		t.Fatal("public key is nil")
+	}
+
+	message := []byte("PQChain signature length test")
+
+	signature, err := privateKey.Sign(message, domain.Transaction)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name      string
+		signature []byte
+		wantLen   int
+	}{
+		{
+			name:      "empty",
+			signature: nil,
+			wantLen:   0,
+		},
+		{
+			name:      "too short",
+			signature: signature[:SignatureSize-1],
+			wantLen:   SignatureSize - 1,
+		},
+		{
+			name: "too long",
+			signature: append(
+				append([]byte(nil), signature...),
+				0x00,
+			),
+			wantLen: SignatureSize + 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := publicKey.Verify(
+				message,
+				tt.signature,
+				domain.Transaction,
+			)
+			if err == nil {
+				t.Fatalf(
+					"signature of length %d was accepted",
+					tt.wantLen,
+				)
+			}
+
+			if !errors.Is(err, ErrInvalidSignatureLength) {
+				t.Fatalf(
+					"expected ErrInvalidSignatureLength, got %v",
+					err,
+				)
+			}
+
+			if errors.Is(err, ErrInvalidDomain) ||
+				errors.Is(err, ErrInvalidKey) {
+				t.Fatalf(
+					"length error collided with another sentinel: %v",
+					err,
+				)
+			}
+
+			if !strings.Contains(
+				err.Error(),
+				strconv.Itoa(tt.wantLen),
+			) {
+				t.Fatalf(
+					"error %q does not report length %d",
+					err,
+					tt.wantLen,
+				)
+			}
+		})
+	}
+}
+
+func TestVerifyErrorClassification(t *testing.T) {
+	privateKey, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	publicKey := privateKey.PublicKey()
+	if publicKey == nil {
+		t.Fatal("public key is nil")
+	}
+
+	message := []byte("PQChain verification classification test")
+
+	signature, err := privateKey.Sign(message, domain.Transaction)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := publicKey.Verify(
+		message,
+		signature,
+		domain.Transaction,
+	); err != nil {
+		t.Fatalf("valid signature rejected: %v", err)
+	}
+
+	tampered := append([]byte(nil), message...)
+	tampered[0] ^= 0xFF
+
+	err = publicKey.Verify(tampered, signature, domain.Transaction)
+	if err == nil {
+		t.Fatal("tampered message accepted")
+	}
+	if errors.Is(err, ErrInvalidSignatureLength) {
+		t.Fatalf(
+			"tampered message misreported as length error: %v",
+			err,
+		)
+	}
+
+	err = publicKey.Verify(
+		message,
+		signature,
+		domain.Domain("UNKNOWN"),
+	)
+	if !errors.Is(err, ErrInvalidDomain) {
+		t.Fatalf("expected ErrInvalidDomain, got %v", err)
+	}
+	if errors.Is(err, ErrInvalidSignatureLength) {
+		t.Fatalf(
+			"invalid domain misreported as length error: %v",
+			err,
+		)
+	}
+}
 
 func TestMLDSA65DomainSigning(t *testing.T) {
 	privateKey, err := GenerateKey()

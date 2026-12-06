@@ -1,6 +1,9 @@
 package mldsa
 
 import (
+	"bytes"
+	stdmldsa "crypto/mldsa"
+	"crypto/rand"
 	"errors"
 	"strconv"
 	"strings"
@@ -245,5 +248,169 @@ func TestPublicKeyImportExport(t *testing.T) {
 		domain.Transaction,
 	); err != nil {
 		t.Fatalf("restored public key failed verification: %v", err)
+	}
+}
+
+func TestNewPrivateKeyFromSeed(t *testing.T) {
+	seed := make([]byte, stdmldsa.PrivateKeySize)
+	if _, err := rand.Read(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	privateKey, err := NewPrivateKeyFromSeed(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if privateKey == nil {
+		t.Fatal("private key is nil")
+	}
+
+	publicKey := privateKey.PublicKey()
+	if publicKey == nil {
+		t.Fatal("public key is nil")
+	}
+
+	encoded := publicKey.Bytes()
+	if len(encoded) != PublicKeySize {
+		t.Fatalf(
+			"unexpected public key size: got %d, want %d",
+			len(encoded),
+			PublicKeySize,
+		)
+	}
+
+	message := []byte("PQChain seed recovery test")
+
+	signature, err := privateKey.Sign(message, domain.Transaction)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(signature) != SignatureSize {
+		t.Fatalf(
+			"unexpected signature size: got %d, want %d",
+			len(signature),
+			SignatureSize,
+		)
+	}
+
+	if err := publicKey.Verify(
+		message,
+		signature,
+		domain.Transaction,
+	); err != nil {
+		t.Fatalf("recovered key failed verification: %v", err)
+	}
+
+	restored, err := NewPublicKey(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := restored.Verify(
+		message,
+		signature,
+		domain.Transaction,
+	); err != nil {
+		t.Fatalf("imported public key failed verification: %v", err)
+	}
+}
+
+func TestNewPrivateKeyFromSeedRejectsInvalidLength(t *testing.T) {
+	tests := []struct {
+		name string
+		size int
+	}{
+		{
+			name: "empty",
+			size: 0,
+		},
+		{
+			name: "one byte short",
+			size: stdmldsa.PrivateKeySize - 1,
+		},
+		{
+			name: "one byte long",
+			size: stdmldsa.PrivateKeySize + 1,
+		},
+		{
+			name: "double",
+			size: stdmldsa.PrivateKeySize * 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			seed := make([]byte, tt.size)
+			if _, err := rand.Read(seed); err != nil {
+				t.Fatal(err)
+			}
+
+			privateKey, err := NewPrivateKeyFromSeed(seed)
+			if err == nil {
+				t.Fatalf(
+					"seed of length %d was accepted",
+					tt.size,
+				)
+			}
+
+			if privateKey != nil {
+				t.Fatal("private key was returned with an error")
+			}
+
+			if !errors.Is(err, ErrInvalidKey) {
+				t.Fatalf(
+					"expected ErrInvalidKey, got %v",
+					err,
+				)
+			}
+
+			if errors.Is(err, ErrInvalidDomain) ||
+				errors.Is(err, ErrInvalidSignatureLength) {
+				t.Fatalf(
+					"seed length error collided with another sentinel: %v",
+					err,
+				)
+			}
+		})
+	}
+}
+
+func TestNewPrivateKeyFromSeedDoesNotModifySeed(t *testing.T) {
+	seed := make([]byte, stdmldsa.PrivateKeySize)
+	if _, err := rand.Read(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	original := bytes.Clone(seed)
+
+	if _, err := NewPrivateKeyFromSeed(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(seed, original) {
+		t.Fatal("seed was modified by NewPrivateKeyFromSeed")
+	}
+}
+
+func TestNewPrivateKeyFromSeedIsDeterministic(t *testing.T) {
+	seed := make([]byte, stdmldsa.PrivateKeySize)
+	if _, err := rand.Read(seed); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := NewPrivateKeyFromSeed(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := NewPrivateKeyFromSeed(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(first.PublicKey().Bytes(), second.PublicKey().Bytes()) {
+		t.Fatal("the same seed produced different public keys")
 	}
 }

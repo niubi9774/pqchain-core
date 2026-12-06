@@ -58,6 +58,33 @@ func NewPublicKey(encoded []byte) (*PublicKey, error) {
 	return &PublicKey{key: key}, nil
 }
 
+// NewPrivateKeyFromSeed reconstructs an ML-DSA-65 private key from its seed.
+//
+// The seed must be exactly stdmldsa.PrivateKeySize bytes long. The standard
+// library copies the seed, so the caller's buffer is left unchanged.
+//
+// Every failure is reported as an error that satisfies
+// errors.Is(err, ErrInvalidKey).
+func NewPrivateKeyFromSeed(seed []byte) (*PrivateKey, error) {
+	if len(seed) != stdmldsa.PrivateKeySize {
+		return nil, fmt.Errorf(
+			"%w: unexpected seed size: %d",
+			ErrInvalidKey,
+			len(seed),
+		)
+	}
+
+	key, err := stdmldsa.NewPrivateKey(
+		stdmldsa.MLDSA65(),
+		seed,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidKey, err)
+	}
+
+	return &PrivateKey{key: key}, nil
+}
+
 // PublicKey returns the public key corresponding to the private key.
 func (sk *PrivateKey) PublicKey() *PublicKey {
 	if sk == nil || sk.key == nil {

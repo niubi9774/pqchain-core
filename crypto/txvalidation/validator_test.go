@@ -47,7 +47,7 @@ func testPrivateKey(t *testing.T, marker byte) *mldsa.PrivateKey {
 // testTransaction returns a valid transaction of the given chain.
 func testTransaction(chainID string) transaction.Transaction {
 	tx := transaction.Transaction{
-		Version:          transaction.ProtocolVersion,
+		Version:          transaction.TxFormatVersion,
 		ChainID:          chainID,
 		Nonce:            7,
 		Amount:           1000,

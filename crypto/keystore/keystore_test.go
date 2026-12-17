@@ -33,7 +33,7 @@ import (
 func wellFormedFile(purpose Purpose) *File {
 	return &File{
 		Format:  FormatName,
-		Version: FormatVersion,
+		Version: FileFormatVersion,
 		ID:      make([]byte, IDSize),
 		KDF: KDFParams{
 			Algorithm:   KDFAlgorithm,

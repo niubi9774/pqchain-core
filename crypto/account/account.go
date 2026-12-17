@@ -7,10 +7,10 @@ import (
 )
 
 const (
-	FormatName    = "pqchain-account"
-	FormatVersion = 1
-	IDSize        = 16
-	MaxFileSize   = 4096
+	FormatName        = "pqchain-account"
+	FileFormatVersion = 1
+	IDSize            = 16
+	MaxFileSize       = 4096
 )
 
 // KeyReferences contains references to Key Manager keys.
@@ -41,7 +41,7 @@ func (a *Account) Validate() error {
 		return fmt.Errorf("%w: invalid format", ErrInvalidAccount)
 	}
 
-	if a.Version != FormatVersion {
+	if a.Version != FileFormatVersion {
 		return fmt.Errorf("%w: %w", ErrInvalidAccount, ErrUnsupportedVersion)
 	}
 

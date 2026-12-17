@@ -24,8 +24,8 @@ const (
 	// FormatName identifies the PQChain keystore format.
 	FormatName = "pqchain-keystore"
 
-	// FormatVersion is the keystore format version.
-	FormatVersion = 1
+	// FileFormatVersion is the version of the keystore file format.
+	FileFormatVersion = 1
 )
 
 // Approved key derivation parameters. A keystore that declares any other
@@ -121,6 +121,11 @@ var (
 	// ErrKeyMismatch indicates a public key that does not match the
 	// private key recovered from the encrypted seed.
 	ErrKeyMismatch = errors.New("PQChain keystore public key mismatch")
+
+	// ErrKeyParameterSetMismatch indicates that the parameter set that the
+	// keystore file declares and the parameter set of the recovered private
+	// key are not the same.
+	ErrKeyParameterSetMismatch = errors.New("PQChain keystore key parameter set mismatch")
 
 	// ErrInvalidPassphrase indicates a rejected passphrase.
 	ErrInvalidPassphrase = errors.New("invalid PQChain keystore passphrase")
@@ -272,12 +277,12 @@ func (f *File) Validate() error {
 		)
 	}
 
-	if f.Version != FormatVersion {
+	if f.Version != FileFormatVersion {
 		return fmt.Errorf(
 			"%w: got %d, want %d",
 			ErrUnsupportedVersion,
 			f.Version,
-			FormatVersion,
+			FileFormatVersion,
 		)
 	}
 
@@ -396,7 +401,7 @@ func (f *File) AAD() ([]byte, error) {
 	buf := make([]byte, 0, aadFixedSize+len(f.Key.Purpose))
 
 	buf = appendTLV(buf, []byte(FormatName))
-	buf = append(buf, byte(FormatVersion))
+	buf = append(buf, byte(FileFormatVersion))
 	buf = appendTLV(buf, []byte(f.Key.Purpose))
 	buf = appendTLV(buf, f.ID)
 	buf = appendTLV(buf, []byte(KDFAlgorithm))
@@ -420,4 +425,65 @@ func appendTLV(dst, b []byte) []byte {
 	dst = binary.BigEndian.AppendUint16(dst, uint16(len(b)))
 
 	return append(dst, b...)
+}
+
+// keyParameterSet returns the parameter set that the keystore file declares.
+//
+// The function reads the algorithm identifier through the parameter set
+// registry of the ML-DSA package. An identifier that the registry does not
+// hold is rejected. The function never falls back to another parameter set.
+//
+// The error wraps ErrUnsupportedAlgorithm, so a caller identifies an
+// unapproved algorithm identifier with errors.Is.
+func keyParameterSet(algorithm string) (mldsa.ParameterSet, error) {
+	parameterSet, err := mldsa.ParameterSetFromString(algorithm)
+	if err != nil {
+		return mldsa.ParameterSetUnknown, fmt.Errorf(
+			"%w: %w",
+			ErrUnsupportedAlgorithm,
+			err,
+		)
+	}
+
+	return parameterSet, nil
+}
+
+// sameKeyParameterSet reports whether the parameter set that the keystore
+// file declares and the parameter set of the recovered private key are the
+// same registered parameter set.
+//
+// A parameter set that is not registered is never the same as another one,
+// so an unknown identity on either side fails closed.
+func sameKeyParameterSet(declared, recovered mldsa.ParameterSet) bool {
+	return declared.Valid() && recovered.Valid() && declared == recovered
+}
+
+// checkKeyParameterSet compares the parameter set that the keystore file
+// declares with the parameter set of the recovered private key.
+//
+// The function returns ErrUnsupportedAlgorithm for an algorithm identifier
+// that the parameter set registry does not hold, and
+// ErrKeyParameterSetMismatch when the two identities are not the same
+// registered parameter set. A private key that holds no key material
+// reports no parameter set and is rejected as well.
+//
+// The function never returns a key. It only reports the outcome of the
+// comparison, so a caller stays in control of the recovery.
+func checkKeyParameterSet(algorithm string, privateKey *mldsa.PrivateKey) error {
+	declared, err := keyParameterSet(algorithm)
+	if err != nil {
+		return err
+	}
+
+	recovered := privateKey.ParameterSet()
+	if !sameKeyParameterSet(declared, recovered) {
+		return fmt.Errorf(
+			"%w: the file declares %q, the recovered key reports %q",
+			ErrKeyParameterSetMismatch,
+			declared,
+			recovered,
+		)
+	}
+
+	return nil
 }

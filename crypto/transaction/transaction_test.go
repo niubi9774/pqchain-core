@@ -28,7 +28,7 @@ func testAddress(seed byte) Address {
 // testTransaction returns a valid transaction.
 func testTransaction() Transaction {
 	return Transaction{
-		Version:          ProtocolVersion,
+		Version:          TxFormatVersion,
 		ChainID:          "pqchain-mainnet",
 		Sender:           testAddress(0x11),
 		Recipient:        testAddress(0x22),
@@ -61,7 +61,7 @@ const canonicalChainID = "pqchain-mainnet"
 // values. Its canonical encoding is known byte by byte.
 func canonicalTransaction() Transaction {
 	tx := Transaction{
-		Version:          ProtocolVersion,
+		Version:          TxFormatVersion,
 		ChainID:          canonicalChainID,
 		Nonce:            0x0102030405060708,
 		Amount:           0x1112131415161718,
@@ -85,7 +85,7 @@ func canonicalTransaction() Transaction {
 // implementation under test.
 func canonicalEncoding() []byte {
 	encoded := []byte{
-		ProtocolVersion,
+		TxFormatVersion,
 		byte(len(canonicalChainID)),
 		'p', 'q', 'c', 'h', 'a', 'i', 'n', '-',
 		'm', 'a', 'i', 'n', 'n', 'e', 't',
@@ -119,8 +119,8 @@ func canonicalEncoding() []byte {
 }
 
 func TestProtocolConstants(t *testing.T) {
-	if ProtocolVersion != 1 {
-		t.Fatalf("ProtocolVersion = %d, want 1", ProtocolVersion)
+	if TxFormatVersion != 1 {
+		t.Fatalf("TxFormatVersion = %d, want 1", TxFormatVersion)
 	}
 	if AddressSize != 32 {
 		t.Fatalf("AddressSize = %d, want 32", AddressSize)
@@ -487,8 +487,8 @@ func TestMarshalBinaryEncodesTheHeader(t *testing.T) {
 		t.Fatalf("MarshalBinary() error = %v", err)
 	}
 
-	if encoded[0] != ProtocolVersion {
-		t.Fatalf("the encoded version is %d, want %d", encoded[0], ProtocolVersion)
+	if encoded[0] != TxFormatVersion {
+		t.Fatalf("the encoded version is %d, want %d", encoded[0], TxFormatVersion)
 	}
 
 	if encoded[1] != byte(len(canonicalChainID)) {
@@ -1513,8 +1513,8 @@ func TestSignedTransactionMarshalBinaryProducesTheCanonicalEncoding(t *testing.T
 	chainID := signed.Transaction.ChainID
 	transactionLength := transactionEncodedLength(chainID)
 
-	if encoded[0] != ProtocolVersion {
-		t.Fatalf("the encoded version is %d, want %d", encoded[0], ProtocolVersion)
+	if encoded[0] != TxFormatVersion {
+		t.Fatalf("the encoded version is %d, want %d", encoded[0], TxFormatVersion)
 	}
 
 	if encoded[1] != byte(len(chainID)) {

@@ -48,7 +48,7 @@ func validAccountJSON(t *testing.T, id, createdAt string) []byte {
 
 	data, err := marshalAccount(&Account{
 		Format:    FormatName,
-		Version:   FormatVersion,
+		Version:   FileFormatVersion,
 		ID:        id,
 		CreatedAt: createdAt,
 	})
@@ -176,8 +176,8 @@ func TestCreateAccount(t *testing.T) {
 	if account.Format != FormatName {
 		t.Fatalf("Format = %q, want %q", account.Format, FormatName)
 	}
-	if account.Version != FormatVersion {
-		t.Fatalf("Version = %d, want %d", account.Version, FormatVersion)
+	if account.Version != FileFormatVersion {
+		t.Fatalf("Version = %d, want %d", account.Version, FileFormatVersion)
 	}
 
 	created, err := time.Parse(time.RFC3339Nano, account.CreatedAt)
@@ -1576,7 +1576,7 @@ func TestReplaceAccountRejectsNonRegularTarget(t *testing.T) {
 
 	err := replaceAccount(path, &Account{
 		Format:    FormatName,
-		Version:   FormatVersion,
+		Version:   FileFormatVersion,
 		ID:        testAccountID,
 		CreatedAt: canonicalCreatedAt,
 	})

@@ -1178,3 +1178,218 @@ func TestManagerRestoreKeepsUnlockedKeyOnOrdinaryError(t *testing.T) {
 		t.Fatalf("Sign() error = %v", err)
 	}
 }
+
+// TestManagerParameterSetReportsTheKeyIdentity checks that the manager
+// reports the parameter set of a key, and that the report of an unlocked key
+// and the report of a locked key agree.
+//
+// An unlocked key reports the identity of its key material. A locked key has
+// no decrypted key material, so it reports the declaration of its keystore
+// file.
+func TestManagerParameterSetReportsTheKeyIdentity(t *testing.T) {
+	manager := newTestManager(t)
+	defer manager.Close()
+
+	id := createTestKey(t, manager)
+
+	unlocked, err := manager.IsUnlocked(id)
+	if err != nil {
+		t.Fatalf("IsUnlocked() error = %v", err)
+	}
+	if unlocked {
+		t.Fatal("test precondition failed: the key is already unlocked")
+	}
+
+	// The report of a locked key is the declaration of the keystore file.
+	locked, err := manager.ParameterSet(id)
+	if err != nil {
+		t.Fatalf("ParameterSet() on a locked key error = %v", err)
+	}
+
+	if locked != mldsa.ParameterSetMLDSA65 {
+		t.Fatalf(
+			"the locked parameter set is 0x%02x, want 0x%02x",
+			uint8(locked),
+			uint8(mldsa.ParameterSetMLDSA65),
+		)
+	}
+
+	if !locked.Valid() {
+		t.Fatal("the reported parameter set is not valid")
+	}
+
+	if err := manager.Unlock(id, testPassphrase); err != nil {
+		t.Fatalf("Unlock() error = %v", err)
+	}
+
+	// The report of an unlocked key is the identity of its key material.
+	current, err := manager.ParameterSet(id)
+	if err != nil {
+		t.Fatalf("ParameterSet() on an unlocked key error = %v", err)
+	}
+
+	if current != locked {
+		t.Fatalf(
+			"the unlocked parameter set is 0x%02x and the locked one is 0x%02x",
+			uint8(current),
+			uint8(locked),
+		)
+	}
+
+	if current != mldsa.ParameterSetMLDSA65 {
+		t.Fatalf(
+			"the unlocked parameter set is 0x%02x, want 0x%02x",
+			uint8(current),
+			uint8(mldsa.ParameterSetMLDSA65),
+		)
+	}
+}
+
+// TestManagerParameterSetRejectsUnknownKey checks that the manager reports
+// a missing key and a closed manager, and that it never panics.
+func TestManagerParameterSetRejectsUnknownKey(t *testing.T) {
+	manager := newTestManager(t)
+	defer manager.Close()
+
+	missing := "0123456789abcdef0123456789abcdef"
+
+	if _, err := os.Stat(filepath.Join(manager.dir, missing+".pqk")); err == nil {
+		t.Fatal("test precondition failed: the keystore file already exists")
+	}
+
+	_, err := manager.ParameterSet(missing)
+	if err == nil {
+		t.Fatal("ParameterSet() succeeded for a missing key")
+	}
+
+	if !errors.Is(err, ErrKeyNotFound) {
+		t.Fatalf("ParameterSet() error = %v, want ErrKeyNotFound", err)
+	}
+
+	// The report of a missing key keeps the error chain of the keystore
+	// loader, so a caller recognizes a missing file as well.
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ParameterSet() error = %v, want os.ErrNotExist", err)
+	}
+
+	if _, err := manager.ParameterSet("not-an-id"); !errors.Is(err, ErrInvalidID) {
+		t.Fatalf("ParameterSet() error = %v, want ErrInvalidID", err)
+	}
+
+	// A nil manager must not panic.
+	var nilManager *Manager
+
+	if _, err := nilManager.ParameterSet(missing); !errors.Is(err, ErrManagerClosed) {
+		t.Fatalf("ParameterSet() error = %v, want ErrManagerClosed", err)
+	}
+
+	id := createTestKey(t, manager)
+
+	// A closed manager must not report an identity.
+	if err := manager.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	if _, err := manager.ParameterSet(id); !errors.Is(err, ErrManagerClosed) {
+		t.Fatalf("ParameterSet() error = %v, want ErrManagerClosed", err)
+	}
+}
+
+// TestManagerParameterSetRejectsUnknownAlgorithmDeclaration checks that a
+// keystore file whose algorithm declaration the parameter set registry does
+// not hold is rejected.
+func TestManagerParameterSetRejectsUnknownAlgorithmDeclaration(t *testing.T) {
+	manager := newTestManager(t)
+	defer manager.Close()
+
+	id := createTestKey(t, manager)
+
+	path := filepath.Join(manager.dir, id+".pqk")
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	modified := strings.Replace(
+		string(content),
+		`"algorithm":"ml-dsa-65"`,
+		`"algorithm":"ml-dsa-87"`,
+		1,
+	)
+
+	if modified == string(content) {
+		t.Fatal("test precondition failed: the algorithm declaration was not found")
+	}
+
+	if err := os.WriteFile(path, []byte(modified), 0600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	_, err = manager.ParameterSet(id)
+	if err == nil {
+		t.Fatal("ParameterSet() succeeded for an unknown algorithm declaration")
+	}
+
+	if !errors.Is(err, keystore.ErrUnsupportedAlgorithm) {
+		t.Fatalf(
+			"ParameterSet() error = %v, want keystore.ErrUnsupportedAlgorithm",
+			err,
+		)
+	}
+}
+
+// TestManagerParameterSetDoesNotChangeTheKeyState checks that the report of
+// a key neither decrypts the keystore file nor changes the state of the key.
+func TestManagerParameterSetDoesNotChangeTheKeyState(t *testing.T) {
+	manager := newTestManager(t)
+	defer manager.Close()
+
+	id := createTestKey(t, manager)
+
+	path := filepath.Join(manager.dir, id+".pqk")
+
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	if _, err := manager.ParameterSet(id); err != nil {
+		t.Fatalf("ParameterSet() error = %v", err)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	if !bytes.Equal(before, after) {
+		t.Fatal("the report of the parameter set changed the keystore file")
+	}
+
+	// The report must not unlock the key.
+	unlocked, err := manager.IsUnlocked(id)
+	if err != nil {
+		t.Fatalf("IsUnlocked() error = %v", err)
+	}
+	if unlocked {
+		t.Fatal("the report of the parameter set unlocked the key")
+	}
+
+	if err := manager.Unlock(id, testPassphrase); err != nil {
+		t.Fatalf("Unlock() error = %v", err)
+	}
+
+	if _, err := manager.ParameterSet(id); err != nil {
+		t.Fatalf("ParameterSet() error = %v", err)
+	}
+
+	// The key must still be usable after the report.
+	if _, err := manager.Sign(
+		id,
+		[]byte("PQChain key manager parameter set test"),
+		domain.Transaction,
+	); err != nil {
+		t.Fatalf("Sign() error = %v", err)
+	}
+}

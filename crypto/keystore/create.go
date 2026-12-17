@@ -114,7 +114,7 @@ func Create(
 
 	file := &File{
 		Format:  FormatName,
-		Version: FormatVersion,
+		Version: FileFormatVersion,
 		ID:      cloneBytes(scratch[SaltSize+NonceSize:]),
 		KDF: KDFParams{
 			Algorithm:   KDFAlgorithm,

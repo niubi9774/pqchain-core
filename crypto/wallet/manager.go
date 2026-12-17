@@ -123,7 +123,7 @@ func (m *Manager) Create() (*Wallet, error) {
 	now := time.Now().UTC()
 	metadata := &Metadata{
 		Format:    FormatName,
-		Version:   FormatVersion,
+		Version:   FileFormatVersion,
 		ID:        id,
 		CreatedAt: now.Format(time.RFC3339Nano),
 	}

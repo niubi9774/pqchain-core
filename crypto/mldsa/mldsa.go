@@ -15,9 +15,26 @@ var ErrInvalidKey = errors.New("invalid ML-DSA key")
 var ErrInvalidSignatureLength = errors.New("invalid ML-DSA signature length")
 
 const (
-	PublicKeySize = 1952
-	SignatureSize = 3309
+	// PublicKeySize is the size of an ML-DSA-65 public key in bytes.
+	PublicKeySize = stdmldsa.MLDSA65PublicKeySize
+
+	// SeedSize is the size of an ML-DSA-65 private key seed in bytes.
+	SeedSize = stdmldsa.PrivateKeySize
+
+	// SignatureSize is the size of an ML-DSA-65 signature in bytes.
+	SignatureSize = stdmldsa.MLDSA65SignatureSize
 )
+
+// zeroPrivateKey is the zero value of a standard library private key.
+//
+// The variable is the sentinel of the zero value check of a private key. It
+// exists so that the check does not allocate a zero value key on every call.
+//
+// The variable is initialised once, at program start, and it is never
+// modified. Every function of this package treats it as read only. The
+// standard library compares the seed in constant time, so the check does not
+// compare secret key material with an ordinary comparison.
+var zeroPrivateKey stdmldsa.PrivateKey
 
 type PrivateKey struct {
 	key *stdmldsa.PrivateKey
@@ -60,13 +77,13 @@ func NewPublicKey(encoded []byte) (*PublicKey, error) {
 
 // NewPrivateKeyFromSeed reconstructs an ML-DSA-65 private key from its seed.
 //
-// The seed must be exactly stdmldsa.PrivateKeySize bytes long. The standard
-// library copies the seed, so the caller's buffer is left unchanged.
+// The seed must be exactly SeedSize bytes long. The standard library copies
+// the seed, so the caller's buffer is left unchanged.
 //
 // Every failure is reported as an error that satisfies
 // errors.Is(err, ErrInvalidKey).
 func NewPrivateKeyFromSeed(seed []byte) (*PrivateKey, error) {
-	if len(seed) != stdmldsa.PrivateKeySize {
+	if len(seed) != SeedSize {
 		return nil, fmt.Errorf(
 			"%w: unexpected seed size: %d",
 			ErrInvalidKey,
@@ -94,6 +111,32 @@ func (sk *PrivateKey) PublicKey() *PublicKey {
 	return &PublicKey{key: sk.key.PublicKey()}
 }
 
+// ParameterSet returns the identity of the parameter set of the private key.
+//
+// The identity is read from the key material that the wrapper holds, it is
+// not a field of the wrapper. The wrapper therefore cannot hold an identity
+// that disagrees with the key it carries.
+//
+// The function performs no cryptographic operation. It neither generates a
+// key, nor signs, nor verifies.
+//
+// A nil receiver, a wrapper without key material, and a wrapper around an
+// invalid standard library key return ParameterSetUnknown.
+func (sk *PrivateKey) ParameterSet() ParameterSet {
+	if sk == nil || sk.key == nil {
+		return ParameterSetUnknown
+	}
+
+	// A zero-value standard library key has no parameter-set identity.
+	// Checking for the zero value prevents this function from requesting
+	// parameters from a key that holds no key material.
+	if sk.key.Equal(&zeroPrivateKey) {
+		return ParameterSetUnknown
+	}
+
+	return parameterSetOf(sk.key.PublicKey().Parameters())
+}
+
 // Bytes returns a copy of the public key encoding.
 func (pk *PublicKey) Bytes() []byte {
 	if pk == nil || pk.key == nil {
@@ -101,6 +144,32 @@ func (pk *PublicKey) Bytes() []byte {
 	}
 
 	return append([]byte(nil), pk.key.Bytes()...)
+}
+
+// ParameterSet returns the identity of the parameter set of the public key.
+//
+// The identity is read from the key material that the wrapper holds, it is
+// not a field of the wrapper. The wrapper therefore cannot hold an identity
+// that disagrees with the key it carries.
+//
+// The function performs no cryptographic operation. It neither generates a
+// key, nor signs, nor verifies.
+//
+// A nil receiver, a wrapper without key material, and a wrapper around an
+// invalid standard library key return ParameterSetUnknown.
+func (pk *PublicKey) ParameterSet() ParameterSet {
+	if pk == nil || pk.key == nil {
+		return ParameterSetUnknown
+	}
+
+	// A zero-value standard library key has no parameter-set identity.
+	// Checking for the zero value prevents this function from requesting
+	// parameters from a key that holds no key material.
+	if *pk.key == (stdmldsa.PublicKey{}) {
+		return ParameterSetUnknown
+	}
+
+	return parameterSetOf(pk.key.Parameters())
 }
 
 // Sign signs a message using an approved PQChain domain.

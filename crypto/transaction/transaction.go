@@ -25,17 +25,25 @@ import (
 )
 
 const (
-	// ProtocolVersion is the version of the transaction protocol.
-	ProtocolVersion = 1
+	// TxFormatVersion is the version of the transaction wire format.
+	//
+	// The identifier is the version of the format of an encoded
+	// transaction. It is not the protocol version of the chain and it is
+	// not the version of a hash algorithm.
+	//
+	// The constant holds no explicit type. A caller compares it with the
+	// Version field of a transaction and it writes it as a byte of an
+	// encoding.
+	TxFormatVersion = 1
 
 	// AddressSize is the size of an address in bytes.
 	AddressSize = 32
 
 	// PublicKeySize is the size of an ML-DSA-65 public key in bytes.
-	PublicKeySize = 1952
+	PublicKeySize = mldsa.PublicKeySize
 
 	// SignatureSize is the size of an ML-DSA-65 signature in bytes.
-	SignatureSize = 3309
+	SignatureSize = mldsa.SignatureSize
 
 	// MaxChainIDSize is the maximum size of a chain identifier in bytes.
 	MaxChainIDSize = 64
@@ -93,7 +101,10 @@ type Address [AddressSize]byte
 
 // Transaction is an unsigned PQChain transaction.
 type Transaction struct {
-	// Version is the protocol version of the transaction.
+	// Version is the transaction format version of the transaction.
+	//
+	// The field holds the version of the wire format of an encoded
+	// transaction. It is not the protocol version of the chain.
 	Version uint8
 
 	// ChainID identifies the chain the transaction belongs to.
@@ -155,12 +166,12 @@ func (tx *Transaction) Validate() error {
 		return fmt.Errorf("%w: nil transaction", ErrNilTransaction)
 	}
 
-	if tx.Version != ProtocolVersion {
+	if tx.Version != TxFormatVersion {
 		return fmt.Errorf(
 			"%w: got %d, want %d",
 			ErrInvalidVersion,
 			tx.Version,
-			ProtocolVersion,
+			TxFormatVersion,
 		)
 	}
 
@@ -334,12 +345,12 @@ func decodeHeader(data []byte) (uint8, int, error) {
 
 	var problems []error
 
-	if version != ProtocolVersion {
+	if version != TxFormatVersion {
 		problems = append(problems, fmt.Errorf(
 			"%w: the encoded version is %d, want %d",
 			ErrInvalidVersion,
 			version,
-			ProtocolVersion,
+			TxFormatVersion,
 		))
 	}
 

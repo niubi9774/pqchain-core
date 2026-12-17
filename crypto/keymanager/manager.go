@@ -12,6 +12,7 @@ import (
 
 	"github.com/pqchain/pqchain/crypto/domain"
 	"github.com/pqchain/pqchain/crypto/keystore"
+	"github.com/pqchain/pqchain/crypto/mldsa"
 )
 
 // saveKeystore saves a keystore file.
@@ -332,6 +333,86 @@ func (m *Manager) Purpose(id string) (keystore.Purpose, error) {
 	}
 
 	return file.Key.Purpose, nil
+}
+
+// ParameterSet returns the parameter set identity of the key identified by
+// id.
+//
+// The identity of an unlocked key is read from the private key material
+// that the key holds. It is the identity of the key material itself. It is
+// never a default value, and it is never derived from the length of a key or
+// from an algorithm string.
+//
+// The identity of a locked key is read from the algorithm declaration of the
+// keystore file of the key. A locked key holds no decrypted private key
+// material, so the declaration of the file is the only source available. The
+// returned identity is therefore the declaration of the file and not an
+// identity that was measured from decrypted key material. A caller that
+// needs the identity of the key material itself must unlock the key.
+//
+// The keystore file is loaded and verified with the mechanisms of the
+// keystore package, and the identifier of the file is checked against the
+// requested identifier. The function never decrypts a keystore file, it
+// never unlocks a key, and it never exports key material.
+//
+// The function returns ErrKeyNotFound for a key that the manager does not
+// know, and it returns an error that satisfies
+// errors.Is(err, keystore.ErrUnsupportedAlgorithm) for a keystore file whose
+// algorithm declaration the parameter set registry does not hold.
+//
+// The method may be called by several goroutines at the same time.
+func (m *Manager) ParameterSet(id string) (mldsa.ParameterSet, error) {
+	if m == nil {
+		return mldsa.ParameterSetUnknown, ErrManagerClosed
+	}
+
+	if _, err := decodeID(id); err != nil {
+		return mldsa.ParameterSetUnknown, err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if m.closed {
+		return mldsa.ParameterSetUnknown, ErrManagerClosed
+	}
+
+	if key, exists := m.keys[id]; exists {
+		parameterSet := key.ParameterSet()
+		if !parameterSet.Valid() {
+			return mldsa.ParameterSetUnknown, fmt.Errorf(
+				"%w: the key material of %s reports no parameter set",
+				mldsa.ErrUnknownParameterSet,
+				id,
+			)
+		}
+
+		return parameterSet, nil
+	}
+
+	file, err := m.loadFileLocked(id)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return mldsa.ParameterSetUnknown, fmt.Errorf(
+				"%w: %w",
+				ErrKeyNotFound,
+				err,
+			)
+		}
+
+		return mldsa.ParameterSetUnknown, err
+	}
+
+	parameterSet, err := mldsa.ParameterSetFromString(file.Key.Algorithm)
+	if err != nil {
+		return mldsa.ParameterSetUnknown, fmt.Errorf(
+			"%w: %w",
+			keystore.ErrUnsupportedAlgorithm,
+			err,
+		)
+	}
+
+	return parameterSet, nil
 }
 
 // IsUnlocked reports whether id currently has an in-memory key.

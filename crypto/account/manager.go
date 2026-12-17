@@ -75,7 +75,7 @@ func (m *Manager) Create() (*Account, error) {
 	now := time.Now().UTC()
 	a := &Account{
 		Format:    FormatName,
-		Version:   FormatVersion,
+		Version:   FileFormatVersion,
 		ID:        hex.EncodeToString(idBytes),
 		CreatedAt: now.Format(time.RFC3339Nano),
 	}

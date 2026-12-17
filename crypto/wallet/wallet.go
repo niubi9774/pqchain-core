@@ -15,14 +15,15 @@ import (
 	"github.com/pqchain/pqchain/crypto/domain"
 	"github.com/pqchain/pqchain/crypto/keymanager"
 	"github.com/pqchain/pqchain/crypto/keystore"
+	"github.com/pqchain/pqchain/crypto/mldsa"
 	"github.com/pqchain/pqchain/crypto/transaction"
 )
 
 const (
-	FormatName    = "pqchain-wallet"
-	FormatVersion = 1
-	IDSize        = 16
-	MaxFileSize   = 4096
+	FormatName        = "pqchain-wallet"
+	FileFormatVersion = 1
+	IDSize            = 16
+	MaxFileSize       = 4096
 )
 
 // Metadata contains public wallet metadata only.
@@ -41,7 +42,7 @@ func (m *Metadata) Validate() error {
 	if m.Format != FormatName {
 		return fmt.Errorf("%w: invalid format", ErrInvalidWallet)
 	}
-	if m.Version != FormatVersion {
+	if m.Version != FileFormatVersion {
 		return fmt.Errorf("%w: %w", ErrInvalidWallet, ErrUnsupportedVersion)
 	}
 	if err := validateID(m.ID); err != nil {
@@ -458,6 +459,73 @@ func (w *Wallet) IsKeyUnlocked(accountID string, purpose keystore.Purpose) (bool
 	}
 
 	return unlocked, nil
+}
+
+// KeyParameterSet returns the parameter set identity of the key that an
+// account associates with a purpose.
+//
+// The account must exist and must reference a key for the purpose, and the
+// stored key must have the requested purpose. Only the transaction, contract,
+// and key rotation purposes can be associated with an account.
+//
+// The identity names the algorithm of the key. It is not an authorisation: a
+// caller that acts on the identity must still ask the protocol whether the
+// parameter set is allowed.
+//
+// The identity of an unlocked key is read from the private key material that
+// the key holds, so it is the identity of the key material itself. A locked
+// key holds no decrypted key material, so the identity is then the algorithm
+// declaration of the keystore file of the key. The result is therefore the
+// declaration of the file and not an identity that was measured from
+// decrypted key material when the key is locked.
+//
+// The function never decrypts a keystore file, it never unlocks a key, and it
+// never exports key material. The account, the key file of the wallet, and the
+// lock state of the key are never modified.
+//
+// The method may be called by several goroutines at the same time.
+func (w *Wallet) KeyParameterSet(
+	accountID string,
+	purpose keystore.Purpose,
+) (mldsa.ParameterSet, error) {
+	if w == nil {
+		return mldsa.ParameterSetUnknown, ErrWalletClosed
+	}
+
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.closed || w.accounts == nil || w.keys == nil {
+		return mldsa.ParameterSetUnknown, ErrWalletClosed
+	}
+
+	// The account, the purpose, and the association are resolved with the
+	// mechanism of the wallet. The key manager is the only source of the
+	// identity of a key.
+	keyID, err := w.associatedKeyID(accountID, purpose)
+	if err != nil {
+		return mldsa.ParameterSetUnknown, err
+	}
+
+	parameterSet, err := w.keys.ParameterSet(keyID)
+	if err != nil {
+		return mldsa.ParameterSetUnknown, fmt.Errorf(
+			"wallet: read key parameter set: %w",
+			err,
+		)
+	}
+
+	// The key manager never reports an unregistered parameter set without an
+	// error. The check keeps the wallet fail closed if that ever changes.
+	if !parameterSet.Valid() {
+		return mldsa.ParameterSetUnknown, fmt.Errorf(
+			"%w: the key %s reports no parameter set",
+			mldsa.ErrUnknownParameterSet,
+			keyID,
+		)
+	}
+
+	return parameterSet, nil
 }
 
 // BackupKey copies the encrypted key file of an account key into backupDir.

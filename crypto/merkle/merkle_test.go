@@ -62,7 +62,7 @@ func katTransaction(index int) *transaction.SignedTransaction {
 
 	signed := &transaction.SignedTransaction{
 		Transaction: transaction.Transaction{
-			Version:          transaction.ProtocolVersion,
+			Version:          transaction.TxFormatVersion,
 			ChainID:          katChainID,
 			Sender:           sender,
 			Recipient:        recipient,
@@ -145,7 +145,7 @@ func signedTransaction(t *testing.T, marker byte) *transaction.SignedTransaction
 	}
 
 	tx := transaction.Transaction{
-		Version:          transaction.ProtocolVersion,
+		Version:          transaction.TxFormatVersion,
 		ChainID:          katChainID,
 		Sender:           address,
 		Recipient:        katTransaction(0).Transaction.Recipient,

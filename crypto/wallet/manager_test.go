@@ -4209,7 +4209,7 @@ func testWalletAddress(seed byte) transaction.Address {
 // walletTestTransaction returns a valid transaction for the given sender.
 func walletTestTransaction(sender transaction.Address) *transaction.Transaction {
 	return &transaction.Transaction{
-		Version:          transaction.ProtocolVersion,
+		Version:          transaction.TxFormatVersion,
 		ChainID:          "pqchain-testnet",
 		Sender:           sender,
 		Recipient:        testWalletAddress(0x22),
@@ -4903,5 +4903,1046 @@ func TestConcurrentSignTransactionDataAndLockClose(t *testing.T) {
 		default:
 			t.Errorf("concurrent operation returned unexpected error: %v", err)
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Parameter set identity.
+// ---------------------------------------------------------------------------
+
+// TestWalletKeyParameterSetReportsTheKeyIdentity checks that the wallet
+// reports the parameter set of the key that an account associates with a
+// purpose.
+//
+// An unlocked key reports the identity of its key material. A locked key has
+// no decrypted key material, so it reports the algorithm declaration of its
+// keystore file. The two agree for a key of a wallet.
+func TestWalletKeyParameterSetReportsTheKeyIdentity(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	keyID, err := w.CreateKey(a.ID, keystore.PurposeTransaction, testPassphrase)
+	if err != nil {
+		t.Fatalf("CreateKey() error = %v", err)
+	}
+
+	// The report of a locked key is the declaration of the keystore file.
+	locked, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() on a locked key error = %v", err)
+	}
+
+	if locked != mldsa.ParameterSetMLDSA65 {
+		t.Fatalf(
+			"the locked parameter set is 0x%02x, want 0x%02x",
+			uint8(locked),
+			uint8(mldsa.ParameterSetMLDSA65),
+		)
+	}
+
+	if !locked.Valid() {
+		t.Fatal("the reported parameter set is not valid")
+	}
+
+	// The locked report is the algorithm declaration of the keystore file.
+	declaration, err := keystore.Load(
+		filepath.Join(auditKeysDir(w), keyID+".pqk"),
+	)
+	if err != nil {
+		t.Fatalf("keystore.Load() error = %v", err)
+	}
+
+	fromFile, err := mldsa.ParameterSetFromString(declaration.Key.Algorithm)
+	if err != nil {
+		t.Fatalf("ParameterSetFromString() error = %v", err)
+	}
+
+	if fromFile != locked {
+		t.Fatalf(
+			"the locked parameter set is 0x%02x and the declaration is 0x%02x",
+			uint8(locked),
+			uint8(fromFile),
+		)
+	}
+
+	// The key is still locked, so the report cannot have come from decrypted
+	// key material.
+	unlocked, err := w.IsKeyUnlocked(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("IsKeyUnlocked() error = %v", err)
+	}
+	if unlocked {
+		t.Fatal("the report of the parameter set unlocked the key")
+	}
+
+	if err := w.UnlockKey(a.ID, keystore.PurposeTransaction, testPassphrase); err != nil {
+		t.Fatalf("UnlockKey() error = %v", err)
+	}
+
+	// The report of an unlocked key is the identity of its key material.
+	current, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() on an unlocked key error = %v", err)
+	}
+
+	if current != locked {
+		t.Fatalf(
+			"the unlocked parameter set is 0x%02x and the locked one is 0x%02x",
+			uint8(current),
+			uint8(locked),
+		)
+	}
+
+	if err := w.LockKey(a.ID, keystore.PurposeTransaction); err != nil {
+		t.Fatalf("LockKey() error = %v", err)
+	}
+
+	relocked, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() on a relocked key error = %v", err)
+	}
+
+	if relocked != locked {
+		t.Fatalf(
+			"the relocked parameter set is 0x%02x and the locked one is 0x%02x",
+			uint8(relocked),
+			uint8(locked),
+		)
+	}
+}
+
+// TestWalletKeyParameterSetMatchesTheKeyManager checks that the wallet and
+// the key manager report the same identity for the same key, in the locked
+// state and in the unlocked state.
+func TestWalletKeyParameterSetMatchesTheKeyManager(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	purposes := []keystore.Purpose{
+		keystore.PurposeTransaction,
+		keystore.PurposeContract,
+		keystore.PurposeKeyRotation,
+	}
+
+	for _, purpose := range purposes {
+		t.Run(string(purpose), func(t *testing.T) {
+			keyID, err := w.CreateKey(a.ID, purpose, testPassphrase)
+			if err != nil {
+				t.Fatalf("CreateKey() error = %v", err)
+			}
+
+			fromWallet, err := w.KeyParameterSet(a.ID, purpose)
+			if err != nil {
+				t.Fatalf("KeyParameterSet() error = %v", err)
+			}
+
+			fromManager, err := w.keys.ParameterSet(keyID)
+			if err != nil {
+				t.Fatalf("keys.ParameterSet() error = %v", err)
+			}
+
+			if fromWallet != fromManager {
+				t.Fatalf(
+					"the wallet reports 0x%02x and the key manager reports 0x%02x",
+					uint8(fromWallet),
+					uint8(fromManager),
+				)
+			}
+
+			if err := w.UnlockKey(a.ID, purpose, testPassphrase); err != nil {
+				t.Fatalf("UnlockKey() error = %v", err)
+			}
+
+			fromWallet, err = w.KeyParameterSet(a.ID, purpose)
+			if err != nil {
+				t.Fatalf("KeyParameterSet() on an unlocked key error = %v", err)
+			}
+
+			fromManager, err = w.keys.ParameterSet(keyID)
+			if err != nil {
+				t.Fatalf("keys.ParameterSet() error = %v", err)
+			}
+
+			if fromWallet != fromManager {
+				t.Fatalf(
+					"the wallet reports 0x%02x and the key manager reports 0x%02x",
+					uint8(fromWallet),
+					uint8(fromManager),
+				)
+			}
+		})
+	}
+}
+
+// TestWalletKeyParameterSetReportsTheKeyMaterialOfAnUnlockedKey checks that
+// the report of an unlocked key is the identity of the key material and not
+// the algorithm declaration of the keystore file.
+//
+// The algorithm declaration of the file is changed to a value that the
+// keystore does not accept. The key is unlocked, so the wallet resolves the
+// key in memory and reports the identity of the key material. The wallet
+// never reads the file of an unlocked key.
+func TestWalletKeyParameterSetReportsTheKeyMaterialOfAnUnlockedKey(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	keyID, err := w.CreateKey(a.ID, keystore.PurposeTransaction, testPassphrase)
+	if err != nil {
+		t.Fatalf("CreateKey() error = %v", err)
+	}
+
+	if err := w.UnlockKey(a.ID, keystore.PurposeTransaction, testPassphrase); err != nil {
+		t.Fatalf("UnlockKey() error = %v", err)
+	}
+
+	path := filepath.Join(auditKeysDir(w), keyID+".pqk")
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	modified := strings.Replace(
+		string(content),
+		`"algorithm":"ml-dsa-65"`,
+		`"algorithm":"ml-dsa-87"`,
+		1,
+	)
+
+	if modified == string(content) {
+		t.Fatal("test precondition failed: the algorithm declaration was not found")
+	}
+
+	if err := os.WriteFile(path, []byte(modified), 0600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	// The key is unlocked, so the wallet resolves it in memory. The identity
+	// is the identity of the key material and not the declaration of the
+	// changed file.
+	parameterSet, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() error = %v", err)
+	}
+
+	if parameterSet != mldsa.ParameterSetMLDSA65 {
+		t.Fatalf(
+			"the parameter set is 0x%02x, want 0x%02x",
+			uint8(parameterSet),
+			uint8(mldsa.ParameterSetMLDSA65),
+		)
+	}
+
+	// The key is still usable, so the report changed nothing.
+	tx := walletTestTransaction(walletKeyAddress(t, w, keyID))
+
+	signed, err := w.SignTransactionData(a.ID, tx)
+	if err != nil {
+		t.Fatalf("SignTransactionData() error = %v", err)
+	}
+
+	if err := signed.Verify(); err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+}
+
+// TestWalletKeyParameterSetRejectsInvalidRequests checks that the wallet
+// rejects a request that it cannot answer, that it reports the unknown
+// parameter set with every error, and that it never panics.
+func TestWalletKeyParameterSetRejectsInvalidRequests(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	// A nil wallet must not panic.
+	var nilWallet *Wallet
+
+	parameterSet, err := nilWallet.KeyParameterSet(
+		a.ID,
+		keystore.PurposeTransaction,
+	)
+	if !errors.Is(err, ErrWalletClosed) {
+		t.Fatalf("KeyParameterSet() error = %v, want ErrWalletClosed", err)
+	}
+	if parameterSet != mldsa.ParameterSetUnknown {
+		t.Fatalf(
+			"the parameter set is 0x%02x, want the unknown one",
+			uint8(parameterSet),
+		)
+	}
+
+	// A missing account keeps the error of the account manager.
+	parameterSet, err = w.KeyParameterSet(
+		testManagerID,
+		keystore.PurposeTransaction,
+	)
+	if err == nil {
+		t.Fatal("KeyParameterSet() succeeded for a missing account")
+	}
+	if !account.IsNotExist(err) {
+		t.Fatalf("KeyParameterSet() error = %v, want a not-exist error", err)
+	}
+	if parameterSet != mldsa.ParameterSetUnknown {
+		t.Fatalf(
+			"the parameter set is 0x%02x, want the unknown one",
+			uint8(parameterSet),
+		)
+	}
+
+	// A purpose that cannot be associated with an account is rejected.
+	unsupported := []keystore.Purpose{
+		keystore.PurposeConsensus,
+		keystore.Purpose("unknown"),
+		keystore.Purpose(""),
+	}
+
+	for _, purpose := range unsupported {
+		if _, err := w.KeyParameterSet(a.ID, purpose); !errors.Is(
+			err,
+			ErrUnsupportedKeyPurpose,
+		) {
+			t.Fatalf(
+				"KeyParameterSet() error = %v, want ErrUnsupportedKeyPurpose",
+				err,
+			)
+		}
+	}
+
+	// A purpose without an associated key is rejected.
+	if _, err := w.KeyParameterSet(
+		a.ID,
+		keystore.PurposeTransaction,
+	); !errors.Is(err, ErrKeyNotAssociated) {
+		t.Fatalf("KeyParameterSet() error = %v, want ErrKeyNotAssociated", err)
+	}
+
+	// A closed wallet reports the closed error.
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	parameterSet, err = w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if !errors.Is(err, ErrWalletClosed) {
+		t.Fatalf("KeyParameterSet() error = %v, want ErrWalletClosed", err)
+	}
+	if parameterSet != mldsa.ParameterSetUnknown {
+		t.Fatalf(
+			"the parameter set is 0x%02x, want the unknown one",
+			uint8(parameterSet),
+		)
+	}
+}
+
+// TestWalletKeyParameterSetRejectsUnsupportedKeyFileDeclaration checks that a
+// keystore file whose algorithm declaration the parameter set registry does
+// not hold is rejected.
+//
+// The key is locked, so the wallet resolves the key with associatedKeyID
+// first. That resolution reads the purpose of the key, and the purpose lookup
+// loads and verifies the keystore file. The changed algorithm declaration is
+// therefore rejected in the purpose lookup, before the wallet asks the key
+// manager for the parameter set of the key.
+func TestWalletKeyParameterSetRejectsUnsupportedKeyFileDeclaration(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	keyID, err := w.CreateKey(a.ID, keystore.PurposeTransaction, testPassphrase)
+	if err != nil {
+		t.Fatalf("CreateKey() error = %v", err)
+	}
+
+	path := filepath.Join(auditKeysDir(w), keyID+".pqk")
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	modified := strings.Replace(
+		string(content),
+		`"algorithm":"ml-dsa-65"`,
+		`"algorithm":"ml-dsa-87"`,
+		1,
+	)
+
+	if modified == string(content) {
+		t.Fatal("test precondition failed: the algorithm declaration was not found")
+	}
+
+	if err := os.WriteFile(path, []byte(modified), 0600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	parameterSet, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err == nil {
+		t.Fatal("KeyParameterSet() succeeded for an unknown algorithm declaration")
+	}
+
+	if !errors.Is(err, keystore.ErrUnsupportedAlgorithm) {
+		t.Fatalf(
+			"KeyParameterSet() error = %v, want keystore.ErrUnsupportedAlgorithm",
+			err,
+		)
+	}
+
+	if parameterSet != mldsa.ParameterSetUnknown {
+		t.Fatalf(
+			"the parameter set is 0x%02x, want the unknown one",
+			uint8(parameterSet),
+		)
+	}
+}
+
+// TestWalletKeyParameterSetDoesNotChangeTheWalletState checks that the report
+// of the parameter set changes neither the account, nor the key file, nor the
+// lock state of the key, and that the key is still usable afterwards.
+func TestWalletKeyParameterSetDoesNotChangeTheWalletState(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	keyID, err := w.CreateKey(a.ID, keystore.PurposeTransaction, testPassphrase)
+	if err != nil {
+		t.Fatalf("CreateKey() error = %v", err)
+	}
+
+	path := filepath.Join(auditKeysDir(w), keyID+".pqk")
+
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	beforeAccount, err := w.GetAccount(a.ID)
+	if err != nil {
+		t.Fatalf("GetAccount() error = %v", err)
+	}
+
+	if _, err := w.KeyParameterSet(
+		a.ID,
+		keystore.PurposeTransaction,
+	); err != nil {
+		t.Fatalf("KeyParameterSet() error = %v", err)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	if !bytes.Equal(before, after) {
+		t.Fatal("the report of the parameter set changed the key file")
+	}
+
+	afterAccount, err := w.GetAccount(a.ID)
+	if err != nil {
+		t.Fatalf("GetAccount() error = %v", err)
+	}
+
+	if !reflect.DeepEqual(beforeAccount.Keys, afterAccount.Keys) {
+		t.Fatalf(
+			"the key references are %+v, want %+v",
+			afterAccount.Keys,
+			beforeAccount.Keys,
+		)
+	}
+
+	// The report must not unlock the key.
+	unlocked, err := w.IsKeyUnlocked(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("IsKeyUnlocked() error = %v", err)
+	}
+	if unlocked {
+		t.Fatal("the report of the parameter set unlocked the key")
+	}
+
+	if err := w.UnlockKey(a.ID, keystore.PurposeTransaction, testPassphrase); err != nil {
+		t.Fatalf("UnlockKey() error = %v", err)
+	}
+
+	if _, err := w.KeyParameterSet(
+		a.ID,
+		keystore.PurposeTransaction,
+	); err != nil {
+		t.Fatalf("KeyParameterSet() error = %v", err)
+	}
+
+	// The key must still be usable after the report.
+	tx := walletTestTransaction(walletKeyAddress(t, w, keyID))
+
+	signed, err := w.SignTransactionData(a.ID, tx)
+	if err != nil {
+		t.Fatalf("SignTransactionData() error = %v", err)
+	}
+
+	if err := signed.Verify(); err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+}
+
+// TestWalletKeyParameterSetIsSafeDuringConcurrentUse checks that the report
+// of the parameter set is safe while the key is locked and unlocked, and
+// while the wallet is closed.
+func TestWalletKeyParameterSetIsSafeDuringConcurrentUse(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	if _, err := w.CreateKey(
+		a.ID,
+		keystore.PurposeTransaction,
+		testPassphrase,
+	); err != nil {
+		t.Fatalf("CreateKey() error = %v", err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for j := 0; j < 5; j++ {
+				parameterSet, err := w.KeyParameterSet(
+					a.ID,
+					keystore.PurposeTransaction,
+				)
+				if err != nil {
+					if !errors.Is(err, ErrWalletClosed) &&
+						!errors.Is(err, keymanager.ErrManagerClosed) {
+						errs <- fmt.Errorf(
+							"concurrent KeyParameterSet: %w",
+							err,
+						)
+					}
+					continue
+				}
+
+				if parameterSet != mldsa.ParameterSetMLDSA65 {
+					errs <- fmt.Errorf(
+						"the parameter set is 0x%02x, want 0x%02x",
+						uint8(parameterSet),
+						uint8(mldsa.ParameterSetMLDSA65),
+					)
+				}
+			}
+		}()
+
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for j := 0; j < 5; j++ {
+				if err := w.UnlockKey(
+					a.ID,
+					keystore.PurposeTransaction,
+					testPassphrase,
+				); err != nil &&
+					!errors.Is(err, ErrWalletClosed) &&
+					!errors.Is(err, keymanager.ErrKeyAlreadyUnlocked) {
+					errs <- fmt.Errorf("concurrent UnlockKey: %w", err)
+				}
+
+				if err := w.LockKey(
+					a.ID,
+					keystore.PurposeTransaction,
+				); err != nil &&
+					!errors.Is(err, ErrWalletClosed) &&
+					!errors.Is(err, keymanager.ErrKeyNotUnlocked) {
+					errs <- fmt.Errorf("concurrent LockKey: %w", err)
+				}
+			}
+		}()
+	}
+
+	wg.Add(1)
+
+	go func() {
+		defer wg.Done()
+
+		time.Sleep(2 * time.Millisecond)
+		_ = w.Close()
+	}()
+
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Error(err)
+	}
+}
+
+// crossLayerParameterSetSeed returns the deterministic seed of the probe key.
+//
+// The seed makes the probe key reproducible. The probe never draws from a
+// random source.
+func crossLayerParameterSetSeed() []byte {
+	seed := make([]byte, keystore.SeedSize)
+
+	for i := range seed {
+		seed[i] = byte(i)
+	}
+
+	return seed
+}
+
+// assertCrossLayerParameterSet checks that one layer of the project reports
+// the ML-DSA-65 parameter set.
+//
+// The helper names the layer in the failure message, so that a failure names
+// the layer that reports the wrong identity.
+func assertCrossLayerParameterSet(
+	t *testing.T,
+	layer string,
+	got mldsa.ParameterSet,
+) {
+	t.Helper()
+
+	if got != mldsa.ParameterSetMLDSA65 {
+		t.Fatalf(
+			"the %s reports the parameter set 0x%02x, want 0x%02x",
+			layer,
+			uint8(got),
+			uint8(mldsa.ParameterSetMLDSA65),
+		)
+	}
+
+	if !got.Valid() {
+		t.Fatalf("the %s reports an invalid parameter set", layer)
+	}
+}
+
+// TestWalletKeyParameterSetIsConsistentAcrossLayers checks that the parameter
+// set identity of one key of a wallet is the same at every layer of the
+// project.
+//
+// The layers are the ML-DSA package, the keystore package, the key manager,
+// the wallet, and the algorithm declaration of the keystore file. The test
+// checks the identity in the locked state, in the unlocked state, and in the
+// relocked state of the same key, and it checks that the reports change
+// nothing.
+//
+// The private key material of the key of the wallet is not reachable through
+// the public API of the project. The identity of that material is therefore
+// measured at the keystore layer with keystore.Open, which recovers the
+// private key from the encrypted seed of the file, and at the ML-DSA layer
+// with the public key of the same key. The identity of the private key layer
+// of the ML-DSA package is measured with a key of a known seed, and the
+// keystore layer reports the same identity for that seed.
+func TestWalletKeyParameterSetIsConsistentAcrossLayers(t *testing.T) {
+	m, _ := newWalletTestManager(t)
+
+	w, err := m.Create()
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	a, err := w.CreateAccount()
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+
+	// Scenario A: the key is created and the account associates it.
+	keyID, err := w.CreateKey(a.ID, keystore.PurposeTransaction, testPassphrase)
+	if err != nil {
+		t.Fatalf("CreateKey() error = %v", err)
+	}
+
+	associated, err := w.GetAccount(a.ID)
+	if err != nil {
+		t.Fatalf("GetAccount() error = %v", err)
+	}
+
+	if associated.Keys.Transaction != keyID {
+		t.Fatalf(
+			"the account associates %q, want %q",
+			associated.Keys.Transaction,
+			keyID,
+		)
+	}
+
+	keyPath := filepath.Join(auditKeysDir(w), keyID+".pqk")
+
+	contentBefore, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	file, err := keystore.Load(keyPath)
+	if err != nil {
+		t.Fatalf("keystore.Load() error = %v", err)
+	}
+
+	// The declaration of the file is the algorithm identifier that the
+	// keystore package approves.
+	if file.Key.Algorithm != keystore.KeyAlgorithm {
+		t.Fatalf(
+			"the algorithm declaration is %q, want %q",
+			file.Key.Algorithm,
+			keystore.KeyAlgorithm,
+		)
+	}
+
+	declared, err := mldsa.ParameterSetFromString(file.Key.Algorithm)
+	if err != nil {
+		t.Fatalf("ParameterSetFromString() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(t, "keystore file declaration", declared)
+
+	// The ML-DSA layer reports the identity of the public key of the key. The
+	// public key is the public part of the key material of the wallet key.
+	publicKey, err := mldsa.NewPublicKey(file.Key.PublicKey)
+	if err != nil {
+		t.Fatalf("mldsa.NewPublicKey() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"ML-DSA public key layer",
+		publicKey.ParameterSet(),
+	)
+
+	// The public key of the file must be the public key of the key that the
+	// wallet holds.
+	walletPublicKey, err := w.keys.PublicKey(keyID)
+	if err != nil {
+		t.Fatalf("keys.PublicKey() error = %v", err)
+	}
+
+	if !bytes.Equal(walletPublicKey, file.Key.PublicKey) {
+		t.Fatal("the wallet holds a different public key than the file declares")
+	}
+
+	// The ML-DSA layer reports the identity of the private key material. The
+	// seed of the key of the wallet is not reachable through the public API
+	// of the project, so the private key layer is measured with a key of a
+	// known seed.
+	if mldsa.SeedSize != keystore.SeedSize {
+		t.Fatalf(
+			"the ML-DSA seed size is %d, want %d",
+			mldsa.SeedSize,
+			keystore.SeedSize,
+		)
+	}
+
+	seed := crossLayerParameterSetSeed()
+
+	probePrivateKey, err := mldsa.NewPrivateKeyFromSeed(seed)
+	if err != nil {
+		t.Fatalf("mldsa.NewPrivateKeyFromSeed() error = %v", err)
+	}
+
+	probeParameterSet := probePrivateKey.ParameterSet()
+
+	assertCrossLayerParameterSet(t, "ML-DSA private key layer", probeParameterSet)
+
+	// The keystore layer reports the same identity for the same material.
+	probeFile, err := keystore.Create(
+		keystore.PurposeTransaction,
+		seed,
+		testPassphrase,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("keystore.Create() error = %v", err)
+	}
+
+	probeKey, err := keystore.Open(probeFile, testPassphrase)
+	if err != nil {
+		t.Fatalf("keystore.Open() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(t, "keystore layer", probeKey.ParameterSet())
+
+	if probeKey.ParameterSet() != probeParameterSet {
+		t.Fatalf(
+			"the keystore layer reports 0x%02x and the ML-DSA layer reports 0x%02x",
+			uint8(probeKey.ParameterSet()),
+			uint8(probeParameterSet),
+		)
+	}
+
+	if !bytes.Equal(
+		probeKey.PublicKey(),
+		probePrivateKey.PublicKey().Bytes(),
+	) {
+		t.Fatal("the keystore layer and the ML-DSA layer hold different key material")
+	}
+
+	// The keystore layer reports the identity of the key material of the key
+	// of the wallet. The keystore package recovers the private key from the
+	// encrypted seed of the file and rejects the file when the declaration
+	// and the recovered key disagree.
+	walletKey, err := keystore.Open(file, testPassphrase)
+	if err != nil {
+		t.Fatalf("keystore.Open() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"keystore layer of the wallet key",
+		walletKey.ParameterSet(),
+	)
+
+	if !bytes.Equal(walletKey.PublicKey(), file.Key.PublicKey) {
+		t.Fatal("the opened key does not hold the public key of the file")
+	}
+
+	// Scenario B: the key is locked.
+	unlocked, err := w.IsKeyUnlocked(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("IsKeyUnlocked() error = %v", err)
+	}
+
+	if unlocked {
+		t.Fatal("the key of the wallet is unlocked")
+	}
+
+	lockedWallet, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(t, "wallet layer with a locked key", lockedWallet)
+
+	lockedManager, err := w.keys.ParameterSet(keyID)
+	if err != nil {
+		t.Fatalf("keys.ParameterSet() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"key manager layer with a locked key",
+		lockedManager,
+	)
+
+	if lockedWallet != lockedManager {
+		t.Fatalf(
+			"the wallet reports 0x%02x and the key manager reports 0x%02x",
+			uint8(lockedWallet),
+			uint8(lockedManager),
+		)
+	}
+
+	if lockedWallet != declared {
+		t.Fatalf(
+			"the wallet reports 0x%02x and the declaration reports 0x%02x",
+			uint8(lockedWallet),
+			uint8(declared),
+		)
+	}
+
+	// The report must not unlock the key.
+	unlocked, err = w.IsKeyUnlocked(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("IsKeyUnlocked() error = %v", err)
+	}
+
+	if unlocked {
+		t.Fatal("the report of the parameter set unlocked the key")
+	}
+
+	// Scenario C: the key is unlocked.
+	if err := w.UnlockKey(
+		a.ID,
+		keystore.PurposeTransaction,
+		testPassphrase,
+	); err != nil {
+		t.Fatalf("UnlockKey() error = %v", err)
+	}
+
+	unlockedWallet, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"wallet layer with an unlocked key",
+		unlockedWallet,
+	)
+
+	unlockedManager, err := w.keys.ParameterSet(keyID)
+	if err != nil {
+		t.Fatalf("keys.ParameterSet() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"key manager layer with an unlocked key",
+		unlockedManager,
+	)
+
+	if unlockedWallet != unlockedManager {
+		t.Fatalf(
+			"the wallet reports 0x%02x and the key manager reports 0x%02x",
+			uint8(unlockedWallet),
+			uint8(unlockedManager),
+		)
+	}
+
+	// The identity of an unlocked key is the identity of its key material.
+	// The wallet never reads the file of an unlocked key.
+	if unlockedWallet != walletKey.ParameterSet() {
+		t.Fatalf(
+			"the wallet reports 0x%02x and the key material reports 0x%02x",
+			uint8(unlockedWallet),
+			uint8(walletKey.ParameterSet()),
+		)
+	}
+
+	// The report must not lock the key.
+	unlocked, err = w.IsKeyUnlocked(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("IsKeyUnlocked() error = %v", err)
+	}
+
+	if !unlocked {
+		t.Fatal("the report of the parameter set locked the key")
+	}
+
+	// Scenario D: the key is locked again.
+	if err := w.LockKey(a.ID, keystore.PurposeTransaction); err != nil {
+		t.Fatalf("LockKey() error = %v", err)
+	}
+
+	relockedWallet, err := w.KeyParameterSet(a.ID, keystore.PurposeTransaction)
+	if err != nil {
+		t.Fatalf("KeyParameterSet() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"wallet layer with a relocked key",
+		relockedWallet,
+	)
+
+	relockedManager, err := w.keys.ParameterSet(keyID)
+	if err != nil {
+		t.Fatalf("keys.ParameterSet() error = %v", err)
+	}
+
+	assertCrossLayerParameterSet(
+		t,
+		"key manager layer with a relocked key",
+		relockedManager,
+	)
+
+	if relockedWallet != relockedManager || relockedWallet != declared {
+		t.Fatalf(
+			"the wallet reports 0x%02x, the key manager reports 0x%02x and the declaration reports 0x%02x",
+			uint8(relockedWallet),
+			uint8(relockedManager),
+			uint8(declared),
+		)
+	}
+
+	// Scenario E: the reports changed nothing.
+	associated, err = w.GetAccount(a.ID)
+	if err != nil {
+		t.Fatalf("GetAccount() error = %v", err)
+	}
+
+	if associated.Keys.Transaction != keyID {
+		t.Fatalf(
+			"the account associates %q, want %q",
+			associated.Keys.Transaction,
+			keyID,
+		)
+	}
+
+	contentAfter, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	if !bytes.Equal(contentBefore, contentAfter) {
+		t.Fatal("the report of the parameter set changed the key file")
+	}
+
+	// The key is still usable, so the reports changed nothing.
+	if err := w.UnlockKey(
+		a.ID,
+		keystore.PurposeTransaction,
+		testPassphrase,
+	); err != nil {
+		t.Fatalf("UnlockKey() error = %v", err)
+	}
+
+	signed, err := w.SignTransactionData(
+		a.ID,
+		walletTestTransaction(walletKeyAddress(t, w, keyID)),
+	)
+	if err != nil {
+		t.Fatalf("SignTransactionData() error = %v", err)
+	}
+
+	if err := signed.Verify(); err != nil {
+		t.Fatalf("Verify() error = %v", err)
 	}
 }

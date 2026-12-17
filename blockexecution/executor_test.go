@@ -42,7 +42,7 @@ func testPrivateKey(t *testing.T, marker byte) *mldsa.PrivateKey {
 // The sender is filled by signTransaction.
 func baseTransaction(chainID string) transaction.Transaction {
 	tx := transaction.Transaction{
-		Version:          transaction.ProtocolVersion,
+		Version:          transaction.TxFormatVersion,
 		ChainID:          chainID,
 		Nonce:            7,
 		Amount:           1000,

@@ -329,7 +329,7 @@ func TestSnapshotFileHasNoSharedStorage(t *testing.T) {
 func TestSnapshotFilePreservesNilSlices(t *testing.T) {
 	original := &File{
 		Format:  FormatName,
-		Version: FormatVersion,
+		Version: FileFormatVersion,
 	}
 
 	snapshot := snapshotFile(original)

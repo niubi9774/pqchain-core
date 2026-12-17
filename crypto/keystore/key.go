@@ -168,6 +168,32 @@ func (k *Key) Purpose() Purpose {
 	return k.purpose
 }
 
+// ParameterSet returns the identity of the parameter set of the key.
+//
+// The identity is read from the private key material that the key holds. The
+// key stores no identity of its own, so it cannot report an identity that
+// disagrees with the key material it carries.
+//
+// The function performs no cryptographic operation. It neither generates a
+// key, nor signs, nor verifies.
+//
+// A nil key, a destroyed key, and a key that holds no key material report
+// no parameter set.
+func (k *Key) ParameterSet() mldsa.ParameterSet {
+	if k == nil {
+		return mldsa.ParameterSetUnknown
+	}
+
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+
+	if k.destroyed || k.sk == nil {
+		return mldsa.ParameterSetUnknown
+	}
+
+	return k.sk.ParameterSet()
+}
+
 // Destroy prevents future signing and verification operations.
 //
 // It is safe to call Destroy multiple times and safe to call it on a nil Key.

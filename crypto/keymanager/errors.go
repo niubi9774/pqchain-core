@@ -15,6 +15,9 @@ var (
 	// ErrKeyNotUnlocked indicates that the key is not currently unlocked.
 	ErrKeyNotUnlocked = errors.New("PQChain key is not unlocked")
 
+	// ErrKeyNotFound indicates that the manager does not know the key.
+	ErrKeyNotFound = errors.New("PQChain key not found")
+
 	// ErrKeyIDMismatch indicates that the stored keystore ID does not
 	// match the requested identifier.
 	ErrKeyIDMismatch = errors.New("PQChain keystore ID mismatch")

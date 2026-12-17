@@ -12,7 +12,7 @@ import (
 func serializationTestFile() *File {
 	return &File{
 		Format:  FormatName,
-		Version: FormatVersion,
+		Version: FileFormatVersion,
 		ID:      bytes.Repeat([]byte{0x11}, IDSize),
 		KDF: KDFParams{
 			Algorithm:   KDFAlgorithm,
@@ -114,7 +114,7 @@ func TestMarshalCanonicalFieldOrderAndEncoding(t *testing.T) {
 	want := fmt.Sprintf(
 		`{"format":"%s","version":%d,"id":"%s","kdf":{"algorithm":"%s","memory_kib":%d,"iterations":%d,"parallelism":%d,"salt":"%s"},"cipher":{"algorithm":"%s","nonce":"%s"},"key":{"algorithm":"%s","purpose":"%s","public_key":"%s","encrypted_seed":"%s"}}`,
 		FormatName,
-		FormatVersion,
+		FileFormatVersion,
 		base64.StdEncoding.EncodeToString(file.ID),
 		KDFAlgorithm,
 		KDFMemoryKiB,

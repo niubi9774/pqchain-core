@@ -114,6 +114,17 @@ func Open(file *File, passphrase []byte) (*Key, error) {
 		return nil, ErrKeyMismatch
 	}
 
+	// The parameter set that the file declares must be the parameter set of
+	// the recovered private key. The comparison runs after the public key
+	// check and before the key object is built, so a mismatch never yields
+	// a usable key and no earlier check is weakened.
+	if err := checkKeyParameterSet(
+		snapshot.Key.Algorithm,
+		privateKey,
+	); err != nil {
+		return nil, err
+	}
+
 	key, err := newKey(
 		privateKey,
 		snapshot.Key.Purpose,

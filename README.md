@@ -1,0 +1,11 @@
+# PQChain
+
+### A Research-Stage Post-Quantum Blockchain Project
+
+PQChain is an experimental blockchain project exploring the integration of post-quantum cryptography into a modular blockchain architecture.
+
+The project focuses on ML-DSA-based digital signatures, secure cryptographic key management, transaction validation and execution, and the development of a Byzantine fault-tolerant consensus architecture.
+
+PQChain aims to investigate how post-quantum cryptographic primitives can be integrated into the core components of a blockchain system, while maintaining modularity, verifiability, and a foundation for future development.
+
+**Project Status:** Research and active development. The project is not yet intended for production deployment.

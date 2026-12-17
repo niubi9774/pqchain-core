@@ -9,3 +9,12 @@ The project focuses on ML-DSA-based digital signatures, secure cryptographic key
 PQChain aims to investigate how post-quantum cryptographic primitives can be integrated into the core components of a blockchain system, while maintaining modularity, verifiability, and a foundation for future development.
 
 **Project Status:** Research and active development. The project is not yet intended for production deployment.
+## Core Technologies
+
+PQChain is developed in Go and focuses on the following core technologies:
+
+- **Post-Quantum Digital Signatures:** Integration of ML-DSA-65 for transaction signing and signature verification.
+- **Cryptographic Key Management:** Secure key generation, storage, recovery, backup, and restoration.
+- **Transaction Processing:** Structured transaction encoding, signature verification, validation, and execution.
+- **Modular Architecture:** Separation of cryptographic primitives, wallet management, transaction processing, state management, and execution components.
+- **Consensus Research:** Development of a Byzantine fault-tolerant consensus architecture for future blockchain network integration.

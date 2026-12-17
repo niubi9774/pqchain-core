@@ -18,3 +18,17 @@ PQChain is developed in Go and focuses on the following core technologies:
 - **Transaction Processing:** Structured transaction encoding, signature verification, validation, and execution.
 - **Modular Architecture:** Separation of cryptographic primitives, wallet management, transaction processing, state management, and execution components.
 - **Consensus Research:** Development of a Byzantine fault-tolerant consensus architecture for future blockchain network integration.
+## Architecture
+
+PQChain follows a modular architecture designed to separate cryptographic operations, transaction processing, state management, and blockchain execution.
+
+The current codebase is organized around the following components:
+
+- **Cryptography Layer:** Provides post-quantum digital signature operations and cryptographic primitives.
+- **Wallet and Key Management Layer:** Handles account-related key management, secure key storage, backup, and recovery.
+- **Transaction Layer:** Defines transaction structures, encoding, signing, and transaction identification.
+- **Validation Layer:** Performs transaction validation and policy checks.
+- **Execution Layer:** Processes transactions against blockchain state and supports block-level execution.
+- **State Layer:** Provides the state storage interface and an in-memory implementation for development and testing.
+
+The architecture is under active development. Network communication, persistent state storage, block data structures, and complete consensus integration remain part of the planned development work.

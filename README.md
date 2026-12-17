@@ -32,3 +32,31 @@ The current codebase is organized around the following components:
 - **State Layer:** Provides the state storage interface and an in-memory implementation for development and testing.
 
 The architecture is under active development. Network communication, persistent state storage, block data structures, and complete consensus integration remain part of the planned development work.
+## Project Status
+
+PQChain is currently in the research and active development stage.
+
+### Implemented
+
+- ML-DSA-65 digital signatures and signature verification.
+- Cryptographic wallet and key management.
+- Encrypted keystore with backup and recovery support.
+- Transaction encoding, signing, identification, and validation.
+- Transaction execution and block-level execution framework.
+- In-memory state storage and state access interfaces.
+
+### In Progress
+
+- Core blockchain data structures and block processing design.
+- State commitment and persistence architecture.
+- Integration of blockchain components into a complete execution pipeline.
+
+### Planned
+
+- Complete Byzantine fault-tolerant consensus implementation.
+- Peer-to-peer networking and validator communication.
+- Mempool and transaction dissemination.
+- Genesis configuration and chain initialization.
+- Persistent state storage and full node operation.
+
+This status reflects the current development scope and does not imply production readiness or completion of a security audit.
